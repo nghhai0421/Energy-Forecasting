@@ -1,0 +1,34 @@
+{
+  "reference_run": "outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia",
+  "comparison": "same forecasting values after shared-output refactor",
+  "splits": {
+    "cv_validation": {
+      "rows": 26400,
+      "forecast_values_and_identifiers_exactly_equal": true
+    },
+    "final_test": {
+      "rows": 69216,
+      "forecast_values_and_identifiers_exactly_equal": true
+    }
+  },
+  "matches_chronos_prediction_columns_and_metric_keys": true,
+  "shared_writer": "src.outputs.output.save_run_outputs (unchanged from origin/main aca685f)",
+  "timing": {
+    "cv_validation": {
+      "total_eval_seconds": 7.086061600013636,
+      "mean_fit_seconds": 2.196686333316999,
+      "mean_predict_seconds": 0.13851910002995282,
+      "averaging_unit": "validation quarter; predictions batched over non-overlapping origins"
+    },
+    "fit_seconds": 2.8931293000932783,
+    "final_test": {
+      "fit_seconds": 2.8931293000932783,
+      "predict_seconds": 58.79089269856922,
+      "mean_fit_seconds": 0.0,
+      "mean_predict_seconds": 0.08154076657221807,
+      "total_eval_seconds": 75.49318200000562
+    }
+  },
+  "tests_passed": 21,
+  "test_command": "python -m unittest discover -s tests -q"
+}

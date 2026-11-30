@@ -1,5 +1,7 @@
 # Gradient boosting: final setup and TransnetBW comparison
 
+For the current January residual-load APC comparison, see the [evaluation overview](../docs/energy_forecasting_evaluation_overview.md#6-additional-procurement-cost-apc-comparison). This report retains the historical grid-load evaluation.
+
 Evaluated 2026-11-13 using saved predictions. Setup and documentation consolidated 2026-11-14. This report describes the retained grid-load experiment. See the [results index](model_results.md) for the matched GBT / Chronos-2 residual-load comparison and current artifact layout.
 
 ## Coverage and matching
@@ -113,8 +115,8 @@ The prediction target is **`grid load [MWh]` per quarter-hour**, not residual lo
 | Source under `Dataset/raw/csv/` | Selected variables | Use |
 | --- | --- | --- |
 | `Actual_consumption_2023_2024_Quarterhour.csv` | `Start date`, `grid load [MWh]` | Timestamp, target and lagged load |
-| `open-meteo-48.83N9.15E293m_2023_2024.csv` | `time`, `temperature_2m (°C)`, `wind_speed_10m (km/h)`, `dew_point_2m (°C)` | Timestamp and three historical weather inputs at the supplied location |
-| `Day-ahead_prices_2023_2024_Quarterhour.csv` | `Start date`, `Germany/Luxembourg [€/MWh]` | Timestamp and historical price input |
+| `open-meteo-48.83N9.15E293m_2023_2024.csv` | `time`, `temperature_2m (Â°C)`, `wind_speed_10m (km/h)`, `dew_point_2m (Â°C)` | Timestamp and three historical weather inputs at the supplied location |
+| `Day-ahead_prices_2023_2024_Quarterhour.csv` | `Start date`, `Germany/Luxembourg [â‚¬/MWh]` | Timestamp and historical price input |
 | `df_holiday.csv` | `Datum` | BW holiday indicator; absent 2025 dates generated with `holidays.Germany(subdiv="BW")` |
 
 The corresponding `*_2025.csv` files provide demo observations. Their rows do not enter HPO or fitting. Later demo forecasts can use earlier 2025 observations as history.
@@ -156,7 +158,7 @@ HPO used **the same fixed 28 features as the final fit**. There was no feature-s
 
 The timestamp is the index and the contemporaneous grid load is the label; neither is an additional input column. There is no explicit horizon-step feature. Weekday is encoded cyclically; there is no separate weekend flag in this final schema.
 
-Calendar pairs use the shared function's `sin/cos(2π × component / (period−1))` convention, including zero-based day/month/week offsets. This differs from conventional period denominators; it was inherited, not optimized. Seconds are always zero on this grid, so that sine/cosine pair is constant. Tree models also do not extrapolate a numeric year trend beyond the training years. These are design limitations to review for a future model, not changes made to the frozen experiment.
+Calendar pairs use the shared function's `sin/cos(2Ï€ Ã— component / (periodâˆ’1))` convention, including zero-based day/month/week offsets. This differs from conventional period denominators; it was inherited, not optimized. Seconds are always zero on this grid, so that sine/cosine pair is constant. Tree models also do not extrapolate a numeric year trend beyond the training years. These are design limitations to review for a future model, not changes made to the frozen experiment.
 
 Inspect the exact ordered training table in [development_features.csv](../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/development_features.csv) or the first forecast's [feature table](../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/first_demo_features.csv).
 
@@ -166,36 +168,35 @@ Yes: **12 Optuna trials**, `TPESampler(seed=42)`, minimizing the arithmetic mean
 
 | Parameter | Search range in experiment YAML | Selected, trial 11 (zero-based) |
 | --- | --- | --- |
-| `learning_rate` | 0.03–0.2, logarithmic | 0.05337193482375701 |
-| `max_depth` | Integer 3–10 | 8 |
-| `max_leaf_nodes` | Integer 8–63 | 59 |
-| `min_samples_leaf` | Integer 20–100 | 64 |
+| `learning_rate` | 0.03â€“0.2, logarithmic | 0.05337193482375701 |
+| `max_depth` | Integer 3â€“10 | 8 |
+| `max_leaf_nodes` | Integer 8â€“63 | 59 |
+| `min_samples_leaf` | Integer 20â€“100 | 64 |
 | `max_iter` | 100, 150, 200, 250, 300 | 100 |
-| `l2_regularization` | 0.01–10, logarithmic | 0.01574118047380971 |
+| `l2_regularization` | 0.01â€“10, logarithmic | 0.01574118047380971 |
 | `random_state` | Fixed, not searched | 42 |
 | `early_stopping` | Fixed off in code | `False` |
 
-The estimator is `HistGradientBoostingRegressor`, wrapped in sktime `YfromX`: **one pooled tabular regression model** serves all 96 horizon steps. Its default loss is squared error; model selection uses RMSE, not a monetary objective. Parameters outside the explicit configuration use library defaults. The single experiment YAML stores the selected values under `parameters` and the original search space under `hpo`. Evaluation without `--hpo-run` uses these selected values. `--stage hpo` and `--stage all` explicitly run the search again.
+The estimator is `HistGradientBoostingRegressor`, wrapped in sktime `YfromX`: **one pooled tabular regression model** serves all 96 horizon steps. Its default loss is squared error; model selection uses RMSE, not a monetary objective. Parameters outside the explicit configuration use library defaults. The archived experiment JSON stores the selected values under `parameters` and the original search space under `hpo`. Evaluation without `--hpo-run` uses these selected values. `--stage hpo` and `--stage all` explicitly run the search again.
 
 | Fold | Fit on usable history from January 2023 up to | Validate on |
 | --- | --- | --- |
-| 1 | April 1, 2024, exclusive | April–June 2024 |
-| 2 | July 1, 2024, exclusive | July–September 2024 |
-| 3 | October 1, 2024, exclusive | October–December 2024 |
+| 1 | April 1, 2024, exclusive | Aprilâ€“June 2024 |
+| 2 | July 1, 2024, exclusive | Julyâ€“September 2024 |
+| 3 | October 1, 2024, exclusive | Octoberâ€“December 2024 |
 
 Weights stay fixed within each validation quarter while historical lag inputs refresh. Only full 96-interval blocks are scored; four trailing intervals in the final validation fold are omitted because local-year boundaries cross DST offsets. Final fitting includes all usable development labels.
 
-The winning mean-fold RMSE is **72.71880283576692 MWh**. All 12 trials completed. Read the [selected parameters](../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/selected_parameters.json) and [complete trial history](../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/hpo_trials.csv). The [experiment YAML](../configs/experiments/gradient_boosting.yaml) defines the search; `run.py` defines the objective and folds.
+The winning mean-fold RMSE is **72.71880283576692 MWh**. All 12 trials completed. Read the [selected parameters](../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/selected_parameters.json) and [complete trial history](../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/hpo_trials.csv). The [archived experiment configuration](../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/experiment_config.json) defines the search; `run.py` defines the objective and folds.
 
 ## Run the experiment
 
-The grid-load GBT configuration is [configs/experiments/gradient_boosting.yaml](../configs/experiments/gradient_boosting.yaml). It contains the data contract, splits, selected model parameters and optional HPO settings. Omit `--mdl-cfg`, as with Chronos-2.
-
+The historical grid-load configuration is preserved in [the saved experiment JSON](../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/experiment_config.json). It includes its original parameters and HPO settings. The current experiment/model YAMLs configure the January residual-load comparison instead.
 ```powershell
 $env:OMP_NUM_THREADS = '1'
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:MKL_NUM_THREADS = '1'
-python main.py --stage evaluate --exp-cfg configs/experiments/gradient_boosting.yaml
+python main.py --stage evaluate --exp-cfg outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/experiment_config.json
 ```
 
 This refits with the selected parameters and replays the 2025 data. Use `--stage hpo` to search only on development data, or `--stage all` to search, fit and evaluate. To reuse the saved search with source/feature compatibility checks, append:

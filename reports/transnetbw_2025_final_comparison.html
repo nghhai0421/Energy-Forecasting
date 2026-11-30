@@ -91,6 +91,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="gradient-boosting-final-setup-and-transnetbw-comparison" class="level1">
 <h1>Gradient boosting: final setup and TransnetBW comparison</h1>
+<p>For the current January residual-load APC comparison, see the <a href="../docs/energy_forecasting_evaluation_overview.md#6-additional-procurement-cost-apc-comparison">evaluation overview</a>. This report retains the historical grid-load evaluation.</p>
 <p>Evaluated 2026-11-13 using saved predictions. Setup and documentation consolidated 2026-11-14. This report describes the retained grid-load experiment. See the <a href="model_results.md">results index</a> for the matched GBT / Chronos-2 residual-load comparison and current artifact layout.</p>
 <section id="coverage-and-matching" class="level2">
 <h2 class="anchored" data-anchor-id="coverage-and-matching">Coverage and matching</h2>
@@ -308,12 +309,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><code>open-meteo-48.83N9.15E293m_2023_2024.csv</code></td>
-<td><code>time</code>, <code>temperature_2m (°C)</code>, <code>wind_speed_10m (km/h)</code>, <code>dew_point_2m (°C)</code></td>
+<td><code>time</code>, <code>temperature_2m (Â°C)</code>, <code>wind_speed_10m (km/h)</code>, <code>dew_point_2m (Â°C)</code></td>
 <td>Timestamp and three historical weather inputs at the supplied location</td>
 </tr>
 <tr class="odd">
 <td><code>Day-ahead_prices_2023_2024_Quarterhour.csv</code></td>
-<td><code>Start date</code>, <code>Germany/Luxembourg [€/MWh]</code></td>
+<td><code>Start date</code>, <code>Germany/Luxembourg [â‚¬/MWh]</code></td>
 <td>Timestamp and historical price input</td>
 </tr>
 <tr class="even">
@@ -433,7 +434,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>The timestamp is the index and the contemporaneous grid load is the label; neither is an additional input column. There is no explicit horizon-step feature. Weekday is encoded cyclically; there is no separate weekend flag in this final schema.</p>
-<p>Calendar pairs use the shared function’s <code>sin/cos(2π × component / (period−1))</code> convention, including zero-based day/month/week offsets. This differs from conventional period denominators; it was inherited, not optimized. Seconds are always zero on this grid, so that sine/cosine pair is constant. Tree models also do not extrapolate a numeric year trend beyond the training years. These are design limitations to review for a future model, not changes made to the frozen experiment.</p>
+<p>Calendar pairs use the shared function’s <code>sin/cos(2Ï€ Ã— component / (periodâˆ’1))</code> convention, including zero-based day/month/week offsets. This differs from conventional period denominators; it was inherited, not optimized. Seconds are always zero on this grid, so that sine/cosine pair is constant. Tree models also do not extrapolate a numeric year trend beyond the training years. These are design limitations to review for a future model, not changes made to the frozen experiment.</p>
 <p>Inspect the exact ordered training table in <a href="../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/development_features.csv">development_features.csv</a> or the first forecast’s <a href="../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/first_demo_features.csv">feature table</a>.</p>
 </section>
 <section id="hyperparameter-selection" class="level2">
@@ -455,22 +456,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tbody>
 <tr class="odd">
 <td><code>learning_rate</code></td>
-<td>0.03–0.2, logarithmic</td>
+<td>0.03â€“0.2, logarithmic</td>
 <td>0.05337193482375701</td>
 </tr>
 <tr class="even">
 <td><code>max_depth</code></td>
-<td>Integer 3–10</td>
+<td>Integer 3â€“10</td>
 <td>8</td>
 </tr>
 <tr class="odd">
 <td><code>max_leaf_nodes</code></td>
-<td>Integer 8–63</td>
+<td>Integer 8â€“63</td>
 <td>59</td>
 </tr>
 <tr class="even">
 <td><code>min_samples_leaf</code></td>
-<td>Integer 20–100</td>
+<td>Integer 20â€“100</td>
 <td>64</td>
 </tr>
 <tr class="odd">
@@ -480,7 +481,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><code>l2_regularization</code></td>
-<td>0.01–10, logarithmic</td>
+<td>0.01â€“10, logarithmic</td>
 <td>0.01574118047380971</td>
 </tr>
 <tr class="odd">
@@ -495,7 +496,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
-<p>The estimator is <code>HistGradientBoostingRegressor</code>, wrapped in sktime <code>YfromX</code>: <strong>one pooled tabular regression model</strong> serves all 96 horizon steps. Its default loss is squared error; model selection uses RMSE, not a monetary objective. Parameters outside the explicit configuration use library defaults. The single experiment YAML stores the selected values under <code>parameters</code> and the original search space under <code>hpo</code>. Evaluation without <code>--hpo-run</code> uses these selected values. <code>--stage hpo</code> and <code>--stage all</code> explicitly run the search again.</p>
+<p>The estimator is <code>HistGradientBoostingRegressor</code>, wrapped in sktime <code>YfromX</code>: <strong>one pooled tabular regression model</strong> serves all 96 horizon steps. Its default loss is squared error; model selection uses RMSE, not a monetary objective. Parameters outside the explicit configuration use library defaults. The archived experiment JSON stores the selected values under <code>parameters</code> and the original search space under <code>hpo</code>. Evaluation without <code>--hpo-run</code> uses these selected values. <code>--stage hpo</code> and <code>--stage all</code> explicitly run the search again.</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -508,30 +509,30 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td>1</td>
 <td>April 1, 2024, exclusive</td>
-<td>April–June 2024</td>
+<td>Aprilâ€“June 2024</td>
 </tr>
 <tr class="even">
 <td>2</td>
 <td>July 1, 2024, exclusive</td>
-<td>July–September 2024</td>
+<td>Julyâ€“September 2024</td>
 </tr>
 <tr class="odd">
 <td>3</td>
 <td>October 1, 2024, exclusive</td>
-<td>October–December 2024</td>
+<td>Octoberâ€“December 2024</td>
 </tr>
 </tbody>
 </table>
 <p>Weights stay fixed within each validation quarter while historical lag inputs refresh. Only full 96-interval blocks are scored; four trailing intervals in the final validation fold are omitted because local-year boundaries cross DST offsets. Final fitting includes all usable development labels.</p>
-<p>The winning mean-fold RMSE is <strong>72.71880283576692 MWh</strong>. All 12 trials completed. Read the <a href="../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/selected_parameters.json">selected parameters</a> and <a href="../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/hpo_trials.csv">complete trial history</a>. The <a href="../configs/experiments/gradient_boosting.yaml">experiment YAML</a> defines the search; <code>run.py</code> defines the objective and folds.</p>
+<p>The winning mean-fold RMSE is <strong>72.71880283576692 MWh</strong>. All 12 trials completed. Read the <a href="../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/selected_parameters.json">selected parameters</a> and <a href="../outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18/artifacts/hpo_trials.csv">complete trial history</a>. The <a href="../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/experiment_config.json">archived experiment configuration</a> defines the search; <code>run.py</code> defines the objective and folds.</p>
 </section>
 <section id="run-the-experiment" class="level2">
 <h2 class="anchored" data-anchor-id="run-the-experiment">Run the experiment</h2>
-<p>The grid-load GBT configuration is <a href="../configs/experiments/gradient_boosting.yaml">configs/experiments/gradient_boosting.yaml</a>. It contains the data contract, splits, selected model parameters and optional HPO settings. Omit <code>--mdl-cfg</code>, as with Chronos-2.</p>
+<p>The historical grid-load configuration is preserved in <a href="../outputs/runs/20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a/artifacts/experiment_config.json">the saved experiment JSON</a>. It includes its original parameters and HPO settings. The current experiment/model YAMLs configure the January residual-load comparison instead.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="va">$env</span><span class="op">:</span><span class="va">OMP_NUM_THREADS</span> <span class="op">=</span> <span class="st">'1'</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="va">$env</span><span class="op">:</span><span class="va">OPENBLAS_NUM_THREADS</span> <span class="op">=</span> <span class="st">'1'</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="va">$env</span><span class="op">:</span><span class="va">MKL_NUM_THREADS</span> <span class="op">=</span> <span class="st">'1'</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>python main<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>stage evaluate <span class="op">--</span>exp-cfg configs<span class="op">/</span>experiments<span class="op">/</span>gradient_boosting<span class="op">.</span><span class="fu">yaml</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>python main<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>stage evaluate <span class="op">--</span>exp-cfg outputs<span class="op">/</span>runs<span class="op">/</span>20261113T123354683990Z_gradient-boosting-final-grid-load-15min-evaluation_395ad9bfa94a<span class="op">/</span>artifacts<span class="op">/</span>experiment_config<span class="op">.</span><span class="fu">json</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>This refits with the selected parameters and replays the 2025 data. Use <code>--stage hpo</code> to search only on development data, or <code>--stage all</code> to search, fit and evaluate. To reuse the saved search with source/feature compatibility checks, append:</p>
 <pre class="text"><code>--hpo-run outputs/hpo_runs/20261113T123333192472Z_gradient-boosting-final-grid-load-15min-hpo_af8e41657b18</code></pre>
 <p>For inference without fitting, use <a href="../preprocessing/gbt_final_demo.ipynb">the demo notebook</a>. It loads the saved checkpoint and reproduces the first two forecasts, initially using only 2024 history, then adding newly observed first-day values. Evaluation writes the standard forecast, horizon-error and residual plots under the run. The comparison command below adds the TransnetBW figure there.</p>

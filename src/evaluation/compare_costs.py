@@ -1,4 +1,4 @@
-"""Price the aligned step-96 forecasts using day-ahead procurement and reBAP."""
+"""Compare additional procurement cost (APC) on aligned step-96 forecasts."""
 
 import argparse
 import hashlib
@@ -60,13 +60,16 @@ def cashflows(actual, forecast, day_ahead, short_price, long_price):
     long_settlement = -surplus * long_price
     settlement = short_settlement + long_settlement
     total = procurement + settlement
+    # Compute APC directly from forecast errors and price spreads. The other
+    # components are retained in interval exports to verify APC = TPC - PFC.
+    apc = shortage * (short_price - day_ahead) - surplus * (long_price - day_ahead)
     return dict(shortage_mwh=shortage, surplus_mwh=surplus,
         procurement_eur=procurement, shortage_settlement_eur=short_settlement,
         surplus_settlement_eur=long_settlement, settlement_eur=settlement,
         settlement_charges_eur=np.maximum(settlement, 0),
         settlement_credits_eur=np.maximum(-settlement, 0), total_cost_eur=total,
-        actual_volume_at_day_ahead_eur=actual * day_ahead,
-        cost_vs_actual_volume_at_day_ahead_eur=total - actual * day_ahead)
+        perfect_forecast_cost_eur=actual * day_ahead,
+        additional_procurement_cost_eur=apc)
 
 
 def compare_costs(run, day_ahead, settlement):
@@ -94,30 +97,37 @@ def compare_costs(run, day_ahead, settlement):
             "rebap_short_eur_per_mwh": rows.rebap_short_eur_per_mwh,
             "rebap_long_eur_per_mwh": rows.rebap_long_eur_per_mwh, **costs}))
     intervals = pd.concat(results, ignore_index=True)
-    monetary = [c for c in intervals if c.endswith("_eur")]
-    totals = intervals.groupby("model", sort=False)[["actual_mwh", "forecast_mwh", "shortage_mwh", "surplus_mwh", *monetary]].sum()
-    baseline = totals.loc["TransnetBW", "total_cost_eur"]
-    totals["savings_vs_transnetbw_eur"] = baseline - totals.total_cost_eur
-    totals["savings_vs_transnetbw_percent"] = (baseline - totals.total_cost_eur) / baseline * 100 if baseline != 0 else np.nan
+    metric = "additional_procurement_cost_eur"
+    totals = intervals.groupby("model", sort=False)[
+        ["actual_mwh", "forecast_mwh", "shortage_mwh", "surplus_mwh", metric]].sum()
+    baseline = totals.loc["TransnetBW", metric]
+    totals["apc_reduction_vs_transnetbw_eur"] = baseline - totals[metric]
     if (totals.actual_mwh <= 0).any():
         raise ValueError("A positive total actual volume is required for cost-per-MWh reporting.")
-    totals["cost_per_actual_mwh"] = totals.total_cost_eur / totals.actual_mwh
-    benchmark = intervals.loc[intervals.model.eq("TransnetBW"), ["target_timestamp", "total_cost_eur"]].rename(columns={"total_cost_eur": "transnetbw_cost_eur"})
+    totals["apc_per_actual_mwh"] = totals[metric] / totals.actual_mwh
+    benchmark = intervals.loc[intervals.model.eq("TransnetBW"), ["target_timestamp", metric]].rename(
+        columns={metric: "transnetbw_apc_eur"})
     intervals = intervals.merge(benchmark, on="target_timestamp", validate="many_to_one")
-    intervals["savings_vs_transnetbw_eur"] = intervals.transnetbw_cost_eur - intervals.total_cost_eur
+    intervals["apc_reduction_vs_transnetbw_eur"] = intervals.transnetbw_apc_eur - intervals[metric]
     intervals["local_date"] = intervals.target_timestamp.dt.tz_convert("Europe/Berlin").dt.strftime("%Y-%m-%d")
-    daily = intervals.groupby(["local_date", "model"], sort=True)[monetary + ["savings_vs_transnetbw_eur"]].sum().reset_index()
+    daily = intervals.groupby(["local_date", "model"], sort=True)[
+        [metric, "apc_reduction_vs_transnetbw_eur"]].sum().reset_index()
     for folder in ("artifacts", "metrics", "predictions", "plots"):
         (run / folder).mkdir(exist_ok=True)
     intervals.to_csv(run / "predictions/price_comparison_step96.csv", index=False)
     totals.to_csv(run / "metrics/price_comparison_step96.csv", index_label="model")
     daily.to_csv(run / "metrics/price_comparison_step96_daily.csv", index=False)
-    summary = dict(scenario="forecast-volume day-ahead procurement, no intraday adjustment, remaining imbalance settled at directional reBAP",
+    summary = dict(comparison_metric=metric,
+        scenario="additional procurement cost relative to a perfect forecast; no intraday adjustment",
         scope="same step-96 delivery intervals for all three models; not a full-month energy bill",
         intervals_per_model=len(rows), start_utc=rows.target_timestamp.min().isoformat(),
         last_interval_start_utc=rows.target_timestamp.max().isoformat(),
-        sign_convention="positive cost = payment; negative cost = receipt; credits column is a positive receipt magnitude",
-        formula="forecast * day_ahead + max(actual-forecast,0)*rebap_short - max(forecast-actual,0)*rebap_long",
+        sign_convention="positive APC = cost above perfect forecast; negative APC = cost below perfect forecast; lower is better",
+        formula="max(actual-forecast,0)*(rebap_short-day_ahead) - max(forecast-actual,0)*(rebap_long-day_ahead)",
+        equal_directional_price_formula="(actual - forecast) * (reBAP - day_ahead)",
+        identity="APC = total procurement cost - perfect forecast cost",
+        perfect_forecast_cost_eur=float(intervals.loc[intervals.model.eq("TransnetBW"), "perfect_forecast_cost_eur"].sum()),
+        interval_diagnostics="procurement, settlement, total_cost and perfect_forecast_cost are audit components, not the comparison metric",
         volume_units="MWh per interval; no additional 0.25 multiplier", price_units="EUR/MWh",
         settlement_prices_equal=bool(rows.rebap_short_eur_per_mwh.eq(rows.rebap_long_eur_per_mwh).all()),
         negative_settlement_intervals=int(rows.rebap_short_eur_per_mwh.lt(0).sum()),
@@ -129,14 +139,14 @@ def compare_costs(run, day_ahead, settlement):
                 for name, path in (("predictions", predictions), ("day_ahead", day_ahead), ("settlement", settlement))})
     (run / "metrics/price_comparison_step96.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     figure, axes = plt.subplots(1, 2, figsize=(12, 4))
-    axes[0].bar(totals.index, totals.total_cost_eur / 1e6, color=["tab:blue", "tab:orange", "0.5"])
-    axes[0].set(title="Procurement plus settlement", ylabel="Million EUR")
-    axes[0].set_ylim(bottom=0)
+    axes[0].bar(totals.index, totals[metric] / 1e6, color=["tab:blue", "tab:orange", "0.5"])
+    axes[0].set(title="Additional procurement cost (APC)", ylabel="Million EUR")
+    axes[0].axhline(0, color="0.5", linewidth=0.7)
     for model in MODELS:
         subset = daily.loc[daily.model.eq(model)]
-        axes[1].plot(pd.to_datetime(subset.local_date), subset.savings_vs_transnetbw_eur.cumsum() / 1e3, label=model)
+        axes[1].plot(pd.to_datetime(subset.local_date), subset.apc_reduction_vs_transnetbw_eur.cumsum() / 1e3, label=model)
     axes[1].axhline(0, color="0.5", linewidth=0.7)
-    axes[1].set(title="Cumulative savings versus published forecast", ylabel="Thousand EUR")
+    axes[1].set(title="Cumulative APC reduction versus TransnetBW", ylabel="Thousand EUR")
     axes[1].legend(fontsize=8)
     axes[1].tick_params(axis="x", rotation=45)
     figure.suptitle(f"January 2025: {len(rows)} step-96 delivery intervals; no intraday adjustment")
