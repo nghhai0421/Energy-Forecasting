@@ -7,7 +7,22 @@ from src.config import load_run_settings
 
 
 def main():
-    """Read CLI options and start the selected experiment; print saved run paths."""
+    """Parse command-line options and run the configured model.
+
+    Returns
+    -------
+    None
+        Run outputs are saved by the selected runner.
+
+    Raises
+    ------
+    ValueError
+        If the experiment selects an unknown model.
+
+    Notes
+    -----
+    Reads configuration paths, stage, HPO source, and run name from CLI arguments.
+    """
     # Read Args
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exp-cfg", type=Path, required=True,
@@ -31,10 +46,10 @@ def main():
         from src.models.gradient_boosting.run import run_experiment
     elif model_name == "ARIMA":
         from src.models.ARIMA.run import run_experiment
+    elif model_name == "SARIMA":
+        from src.models.SARIMA.run import run_experiment
     elif model_name == "chronos2":
         from src.models.chronos2.run import run_experiment
-    elif model_name in {"itransformer", "tabpfn_ts"}:
-        raise NotImplementedError(f"{model_name} is still a placeholder.")
     else:
         raise ValueError(f"Unknown model: {model_name}")
 

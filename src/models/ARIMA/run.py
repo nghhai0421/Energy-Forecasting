@@ -1,6 +1,7 @@
 """ARIMA: load data, optionally tune order, evaluate, and save results."""
 
 import json
+import locale
 from pathlib import Path
 from time import perf_counter
 
@@ -23,12 +24,36 @@ from src.outputs.plot import create_forecast_plots, create_tuning_plot
 
 def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
                    stage="evaluate", hpo_run=None):
-    """Fit/evaluate ARIMA or tune its parameters.
+    """Tune or evaluate ARIMA with chronological validation and held-out testing.
 
-    Input: experiment YAML path, optional model YAML path and run name.
-    stage: evaluate (default), hpo, or all; hpo_run: saved HPO folder for evaluate.
+    Parameters
+    ----------
+    exp_cfg : str or pathlib.Path
+        Experiment YAML path defining data, splits, forecasts, and output root.
+    mdl_cfg : str or pathlib.Path or None, default None
+        Optional model overrides; an hpo section is required for tuning.
+    run_name : str or None, default None
+        Run label; defaults to the experiment configuration's run name.
+    stage : {'evaluate', 'hpo', 'all'}, default 'evaluate'
+        Evaluate, tune on development folds, or tune and then evaluate.
+    hpo_run : str or pathlib.Path or None, default None
+        Completed HPO run to reuse during evaluation.
 
-    Output: run folder Path; all returns a dict with hpo and evaluation Paths.
+    Returns
+    -------
+    pathlib.Path or dict
+        Saved run directory; 'all' returns hpo and evaluation directory paths.
+
+    Raises
+    ------
+    ValueError
+        If stage, HPO settings, or a supplied HPO run is invalid.
+    NotImplementedError
+        If the dataset requests covariates.
+
+    Notes
+    -----
+    Parameter selection uses development validation scores only.
     """
     if stage not in {"all", "hpo", "evaluate"}:
         raise ValueError(f"Unknown run stage: {stage}")
@@ -51,8 +76,9 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
     # Set Model Defaults
     parameters = {
         "order": tuple(settings.get("order", (1, 1, 1))),
-        "enforce_stationarity": settings.get("enforce_stationarity", False),
-        "enforce_invertibility": settings.get("enforce_invertibility", False),
+        "with_intercept": settings.get("with_intercept", False),
+        "enforce_stationarity": settings.get("enforce_stationarity", True),
+        "enforce_invertibility": settings.get("enforce_invertibility", True),
         "suppress_warnings": settings.get("suppress_warnings", True),
     }
     selection = {
@@ -64,11 +90,18 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
     timing = {}
 
     # Load Data
-    raw = pd.read_csv(dataset["path"], sep=";", decimal=",", thousands=".")
-    dates = pd.to_datetime(raw[dataset["timestamp_column"]], format="%d.%m.%Y %H:%M")
+    locale.setlocale(locale.LC_TIME, "C")
+    raw = pd.read_csv(dataset["path"])
+    if dataset["timestamp_column"] not in raw.columns:
+        raw = pd.read_csv(dataset["path"], sep=";", decimal=",", thousands=".")
+    ts_col = raw[dataset["timestamp_column"]]
+    dates = pd.to_datetime(ts_col, format="%b %d, %Y %I:%M %p", errors="coerce")
+    if dates.isna().all():
+        dates = pd.to_datetime(ts_col, format="%d.%m.%Y %H:%M")
     # SMARD uses Berlin time; infer repeated autumn hours in file order.
     dates = dates.dt.tz_localize("Europe/Berlin", ambiguous="infer").dt.tz_convert("UTC")
-    values = pd.to_numeric(raw[dataset["target_column"]]).to_numpy(dtype=float)
+    target_series = pd.to_numeric(raw[dataset["target_column"]], errors="coerce")
+    values = target_series.to_numpy(dtype=float)
     series = pd.DataFrame({"timestamp": dates, "target": values})
     y = pd.Series(values, name=dataset["target_column"])
 
@@ -87,6 +120,7 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
     # Set Run Metadata
     metadata = {
         "model": experiment["model"],
+        "hardware": {"device": "cpu"},
         "sktime_version": sktime.__version__,
         "config_files": {
             "experiment": str(Path(exp_cfg).resolve()),
@@ -115,7 +149,7 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
             scoring=rmse, strategy="refit", refit=False,
             n_evals=hpo_settings["n_trials"],
             sampler=optuna.samplers.TPESampler(seed=hpo_settings["seed"]),
-            backend="threading", error_score="raise",
+            backend="threading", error_score=1e9,
         )
         started = perf_counter()
         search.fit(development, fh=fh)
@@ -165,7 +199,11 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
         model.clone(), cv=cv, y=development, strategy="refit",
         scoring=[MeanAbsoluteError(), rmse], return_data=True, error_score="raise",
     )
-    timing["validation_seconds"] = perf_counter() - started
+    timing["cv_validation"] = {
+        "total_eval_seconds": perf_counter() - started,
+        "mean_fit_seconds": float(validation["fit_time"].mean()),
+        "mean_predict_seconds": float(validation["pred_time"].mean()),
+    }
 
     # Evaluate Test
     # Start with the last development window and retain original row indices.
@@ -176,7 +214,11 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
         model.clone(), cv=test_cv, y=test_history, strategy="refit",
         scoring=[MeanAbsoluteError(), rmse], return_data=True, error_score="raise",
     )
-    timing["test_seconds"] = perf_counter() - started
+    timing["final_test"] = {
+        "total_eval_seconds": perf_counter() - started,
+        "mean_fit_seconds": float(final["fit_time"].mean()),
+        "mean_predict_seconds": float(final["pred_time"].mean()),
+    }
 
     # Format Results
     results = format_results(
@@ -205,7 +247,22 @@ def run_experiment(exp_cfg, mdl_cfg=None, run_name=None,
 
 
 def format_results(evaluations, series, split_manifest):
-    """Convert sktime evaluations to a standard result dict with rows, tables, and splits."""
+    """Convert rolling forecast evaluations into standardized results.
+
+    Parameters
+    ----------
+    evaluations : dict of pandas.DataFrame
+        Split names mapped to fold rows with cutoff, y_train, y_test, and y_pred.
+    series : pandas.DataFrame
+        Timestamp and target columns aligned with the evaluation row indices.
+    split_manifest : dict
+        Development/test observation counts and chronological split settings.
+
+    Returns
+    -------
+    dict
+        Prediction rows, evaluation tables, and split boundaries in a copied manifest.
+    """
     # Format Predictions
     predictions = []
     tables = {}

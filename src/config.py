@@ -1,6 +1,8 @@
 """Load experiment and model settings."""
 
 from pathlib import Path
+from datetime import date
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -8,7 +10,25 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_run_settings(exp_cfg, mdl_cfg=None):
-    """Read experiment YAML and optional model YAML; return settings and overrides."""
+    """Load experiment settings and optional model overrides.
+
+    Parameters
+    ----------
+    exp_cfg : str or pathlib.Path
+        Experiment YAML path defining data, splits, forecasts, and output root.
+    mdl_cfg : str or pathlib.Path or None, default None
+        Optional model/HPO YAML path.
+
+    Returns
+    -------
+    tuple of dict
+        Experiment with resolved dataset/output paths and model overrides.
+
+    Raises
+    ------
+    ValueError
+        If YAML content, split fractions, or forecast settings are invalid.
+    """
     # Load Configs
     configs = []
     for path in (exp_cfg, mdl_cfg):
@@ -23,12 +43,32 @@ def load_run_settings(exp_cfg, mdl_cfg=None):
     experiment, settings = configs
 
     # Resolve Paths
-    experiment["data"]["path"] = str((PROJECT_ROOT / experiment["data"]["path"]).resolve())
+    dataset = experiment["data"]
+    if "sources" in dataset:
+        for source in dataset["sources"].values():
+            for key in ("path", "development", "test", "demo"):
+                if key in source:
+                    paths = source[key]
+                    if isinstance(paths, list):
+                        source[key] = [str((PROJECT_ROOT / path).resolve()) for path in paths]
+                    else:
+                        source[key] = str((PROJECT_ROOT / paths).resolve())
+    else:
+        dataset["path"] = str((PROJECT_ROOT / dataset["path"]).resolve())
     experiment["output_root"] = str((PROJECT_ROOT / experiment["output_root"]).resolve())
 
     # Check Settings
     split = experiment["split"]
-    if not 0 < split["test_fraction"] < 1:
+    if experiment["model"] == "chronos2":
+        boundaries = [date.fromisoformat(split[key]) for key in
+                      ("development_start", "test_start", "test_end")]
+        if not boundaries[0] < boundaries[1] < boundaries[2]:
+            raise ValueError("Require development_start < test_start < test_end (exclusive).")
+        ZoneInfo(split["timezone"])
+        for name in ("consumption", "weather"):
+            if not all(dataset["sources"][name].get(key) for key in ("development", "test")):
+                raise ValueError(f"{name} requires development and test source paths.")
+    elif not 0 < split["test_fraction"] < 1:
         raise ValueError("test_fraction must be between 0 and 1.")
     if not 0 < split["train_window_fraction"] < 1:
         raise ValueError("train_window_fraction must be between 0 and 1.")
