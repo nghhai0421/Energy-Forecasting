@@ -1,12 +1,32 @@
 """Load experiment and model settings."""
 
 from pathlib import Path
-from datetime import date
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def portable_paths(value):
+    """Store repository paths relative to the checkout, with forward slashes.
+
+    Apply to exported metadata, not live I/O configuration. External paths and
+    non-path values are preserved; shared inputs should live in the repository.
+    """
+    if isinstance(value, dict):
+        return {key: portable_paths(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [portable_paths(item) for item in value]
+    if isinstance(value, Path):
+        value = str(value)
+    if isinstance(value, str) and Path(value).is_absolute():
+        try:
+            return Path(value).relative_to(PROJECT_ROOT).as_posix()
+        except ValueError:
+            pass
+    return value
 
 
 def load_run_settings(exp_cfg, mdl_cfg=None):
@@ -68,9 +88,16 @@ def load_run_settings(exp_cfg, mdl_cfg=None):
         for name in ("consumption", "weather"):
             if not all(dataset["sources"][name].get(key) for key in ("development", "test")):
                 raise ValueError(f"{name} requires development and test source paths.")
+    elif experiment["model"] == "gradient_boosting" and "sources" in dataset:
+        boundaries = [datetime.fromisoformat(split[key]) for key in
+                      ("train_start", "test_start", "test_end")]
+        if any(value.tzinfo is None for value in boundaries):
+            raise ValueError("GBT split boundaries must include a timezone offset.")
+        if not boundaries[0] < boundaries[1] < boundaries[2]:
+            raise ValueError("Require train_start < test_start < test_end (exclusive).")
     elif not 0 < split["test_fraction"] < 1:
         raise ValueError("test_fraction must be between 0 and 1.")
-    if not 0 < split["train_window_fraction"] < 1:
+    if "train_window_fraction" in split and not 0 < split["train_window_fraction"] < 1:
         raise ValueError("train_window_fraction must be between 0 and 1.")
     if min(experiment["forecast"].values()) < 1:
         raise ValueError("Lookback, horizon and step_length must be positive.")

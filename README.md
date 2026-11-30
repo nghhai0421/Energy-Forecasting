@@ -11,7 +11,7 @@ workflow.
 Implemented Models:
 - ARIMA
 - Chronos-2 (pretrained, zero-shot)
-- Gradient Boosting (HistGradientBoostingRegressor through sktime direct reduction)
+- Gradient Boosting (HistGradientBoostingRegressor through sktime YfromX)
 
 Under Development: Build a production-style forecasting demo using Azure Databricks and Azure Data Lake, replaying historical data to simulate incoming observations and trigger preprocessing, inference, and forecast storage.
 
@@ -74,38 +74,43 @@ HPO requires a model YAML with search settings. `--hpo-run` loads the best
 hyperparameters from a saved HPO run. Use `--run-name` to set the run name.
 
 
-## Regional gradient boosting experiment
+## Gradient boosting experiment
 
-Run the supplied 2023 hourly regional dataset directly, with calendar features
-and weather observed 24 hours earlier. The model loader does not aggregate again:
+GBT uses the same CLI, configuration loader, output writer, metrics and plotting
+functions as SARIMA and Chronos-2. Experiment settings live in
+[`configs/experiments/gradient_boosting.yaml`](configs/experiments/gradient_boosting.yaml);
+selected model parameters and HPO settings live in
+[`configs/models/gradient_boosting.yaml`](configs/models/gradient_boosting.yaml).
 
 ```powershell
-$env:OMP_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:MKL_NUM_THREADS = '1'
 python main.py --stage evaluate --exp-cfg configs/experiments/gradient_boosting.yaml --mdl-cfg configs/models/gradient_boosting.yaml
 ```
 
-This runner uses the same `evaluate`, `hpo`, `all`, and `--hpo-run` conventions
-as Ridge. The model YAML tunes learning rate; defaults are also in the runner.
-For the configured five-trial learning-rate search followed by evaluation, use
-`--stage all` with the same config paths. Other model parameters remain fixed.
-The result formatter belongs to the gradient boosting runner itself.
-It needs the existing numpy/pandas/scikit-learn/sktime/Optuna/plotting dependencies,
-without requiring torch or pmdarima. Automatic random early-stopping splits are
-disabled; model selection uses chronological development folds only.
+Use `--stage hpo` to tune on development folds, `--stage all` to tune then evaluate,
+or `--hpo-run outputs/hpo_runs/RUN_ID` with `--stage evaluate` to reuse a compatible
+search. Omitting the model YAML uses runner defaults, which differ from the reviewed
+selected parameters. Archived JSON experiment configurations remain readable.
 
-The experiment predicts the next 24 elapsed hours, refitting every 24 hours. It
-does not yet implement an auction-timed delivery-day forecast or procurement
-cost simulation. Historical weather is lagged, not treated as an archived weather
-forecast. Prices are excluded because availability at auction time is not established.
-Set `historical_weather: []` in a copied experiment YAML for a calendar-only
-comparison; the same 24-hour warm-up is retained so fold boundaries match.
-The input is `Dataset/preprocessed/preprocessed_dataset_1y_hourly.csv`;
-the loader rejects missing, duplicate, unsorted, or non-hourly timestamps and
-non-finite selected values. Calendar features use Europe/Berlin time, while rows
-are spaced in UTC. Lagged weather assumes no reporting delay.
-See `preprocessing/README.md` for the upstream hourly aggregation policies.
+The reviewed experiment fits 2023-2024 data and evaluates January 2025 residual
+load at 15-minute resolution: 96 forecast steps, with origins advancing every
+four observations. Weights stay frozen during evaluation. Its 28 features use
+lagged load, weather and price plus calendar values. The 676-observation history
+includes the existing 60-minute availability buffer; this differs from Chronos-2's
+672-observation context. These modelling choices are preserved by the output refactor.
 
-Validate preparation with `python -m unittest discover -s tests`.
+Each run includes `run_manifest.json`. `timing.fit_seconds` records the final
+training fit; `timing.cv_validation` and `timing.final_test` record evaluation
+and average prediction times. HPO runs record `timing.hpo_seconds`. Prediction
+calls are timed separately from feature preparation; final replay time includes
+per-origin preparation and scoring, but excludes fitting, initial source loading
+and final output generation. `mean_fit_seconds: 0` during replay means no refitting.
+
+The [results index](reports/model_results.md) links the saved forecasts, original
+timings, step-96 comparisons and price results. Validate with
+`python -m unittest discover -s tests`.
 
 ## Outputs
 

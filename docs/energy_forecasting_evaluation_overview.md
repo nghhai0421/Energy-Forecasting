@@ -24,9 +24,9 @@ For **forecast direction and asymmetric weighted loss**, we evaluate only the pr
 - **Forecast step:** 4 observations (one new forecast every hour).
 - **TransnetBW forecast frequency:** Assumed hourly for this evaluation.
 - **Forecast output:** 96 predictions per forecast origin.
-- **Evaluation period:** Two weeks in January 2025, matching the demo period; use the same actual target values for all three models.
+- **Evaluation period for the results below:** January 1-31, 2025, in Europe/Berlin time (`2025-01-01` inclusive to `2025-02-01` exclusive), from the Chronos-2 experiment referenced by `src/demo/config.yaml`.  TransnetBW is included as a delivery-time benchmark; its forecast issue times and revisions are unverified.
 
-Each forecast uses the preceding 672 observations to predict the next 96 intervals. After one hour, four new observations become available and another forecast is issued. **No hourly aggregation is performed.**
+The specified setup uses the preceding 672 observations to predict the next 96 intervals. The saved Chronos-2 run follows this; the saved GBT run requires 676 observations because of its additional one-hour lag-availability buffer (see the audit below). After one hour, four new observations become available and another forecast is issued. **No hourly aggregation is performed.**
 
 - **MAE and RMSE:** All 96 horizon steps.
 - **Forecast direction and asymmetric weighted loss:** Only step 96 from each forecast.
@@ -144,17 +144,105 @@ The weighted loss is a **hypothetical cost-sensitive evaluation score**, not a m
 3. Compute **MAE and RMSE across all 96 forecast steps**.
 4. Filter to **`horizon_step == 96`**, keeping one final-step prediction per forecast origin.
 5. Compute **forecast-direction metrics and asymmetric weighted loss** for the filtered predictions.
-6. Compare models using aligned target intervals and lead times under the assumed TransnetBW hourly rolling 24-hour forecasting schedule.
+6. Compare GBT and Chronos-2 on aligned target intervals and lead times. Join the published TransnetBW residual-load forecasts by delivery timestamp; its issue times and lead times cannot be verified from the exports.
 
 ## 5. Final Model Comparison
 
-| Metric | Evaluation Scope | Chronos-2 | GBT | TransnetBW |
+**Evaluated period: January 1-31, 2025 (Europe/Berlin).**  There are **721 hourly forecast origins**, **69,216 forecast pairs** for MAE/RMSE, and **721 step-96 predictions** for direction and weighted loss. Both models have identical forecast keys and actual labels.
+
+| Metric | Evaluation Scope | Chronos-2 | GBT | TransnetBW (delivery-matched) |
 |---|---|---:|---:|---:|
-| MAE | All 96 horizon steps | — | — | — |
-| RMSE | All 96 horizon steps | — | — | — |
-| Mean Bias | Step 96 only | — | — | — |
-| Overprediction Rate (%) | Step 96 only | — | — | — |
-| Underprediction Rate (%) | Step 96 only | — | — | — |
-| Total Overprediction | Step 96 only | — | — | — |
-| Total Underprediction | Step 96 only | — | — | — |
-| **Average Weighted Loss (2:1)** | **Step 96 only** | — | — | — |
+| MAE (MWh) | All 96 horizon steps | 182.52 | 174.91 | 145.68 |
+| RMSE (MWh) | All 96 horizon steps | 253.59 | 226.28 | 169.05 |
+| Mean Bias (MWh) | Step 96 only | -43.78 | -2.66 | 127.34 |
+| Overprediction Rate (%) | Step 96 only | 46.74 | 49.65 | 86.41 |
+| Underprediction Rate (%) | Step 96 only | 53.26 | 50.35 | 13.45 |
+| Total Overprediction (MWh) | Step 96 only | 69,613.09 | 62,196.28 | 98,900.50 |
+| Total Underprediction (MWh) | Step 96 only | 101,177.23 | 64,116.81 | 7,086.25 |
+| **Average Weighted Loss (2:1, MWh)** | **Step 96 only** | 125.74 | 88.04 | 52.28 |
+
+Positive bias means **overprediction** here: error is `prediction - actual`, the negative of the saved `residual` column. The normalized weighted loss is `(2 * underprediction + overprediction) / 3`, averaged over the 721 selected forecasts. It is not a euro cost. Neither GBT nor Chronos-2 has an exact step-96 prediction in this sample. TransnetBW has one exact match among the 721 selected intervals (0.14%), so its under- and overprediction rates do not sum to 100%.
+
+The step-96 delivery timestamps run from **January 1 at 23:45 to January 31 at 23:45**, one hour apart. Their summed errors cover those 721 quarter-hour intervals only, not all 2,976 January intervals. The earlier daily-block energy totals in the model-results report use a different selection and are not used in this table.
+
+**TransnetBW scope and caveat:** Both supplied exports contain `Residual load [MWh] Original resolutions`; that column is used here. For MAE/RMSE, the published value for each delivery timestamp is joined to every corresponding model forecast pair, giving the same 69,216-row delivery weighting. These are repeated uses of 2,976 published values, not evidence of 721 archived hourly forecast vintages. For direction and loss, only the 721 delivery timestamps selected by the models' step 96 are used. The exports contain no issuance timestamp or revision identifier, so these benchmark forecasts cannot be verified as 24-hour-ahead forecasts. The hourly issue schedule and safety margin in section 1 remain assumptions. For reference, scoring each January delivery interval once gives published MAE **146.42 MWh** and RMSE **169.53 MWh**; that different weighting is not used in the table above.
+
+Sources: [Chronos-2 saved predictions](../outputs/runs/20261117T112048694811Z_chronos2-15min-evaluation_9284b2e63425/predictions/final_test.csv), [GBT saved predictions](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/predictions/final_test.csv), [full-precision metrics and verification](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/metrics/evaluation_overview_january_step96.json), and [the 721 aligned step-96 forecasts and losses](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/predictions/evaluation_overview_step96.csv).
+
+Benchmark sources: [actual residual-load export](../Dataset/raw/csv/Actual_consumption_202101010000_202601010000_Quarterhour.csv), [forecast residual-load export](../Dataset/raw/csv/Forecasted_consumption_202101010000_202601010000_Quarterhour.csv). [The aligned January residual-load values](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/predictions/transnetbw_residual_january.csv) and the metrics JSON retain the values and source hashes used here.
+
+### Demo date and timestamp conventions
+
+[`src/demo/config.yaml`](../src/demo/config.yaml) references [`configs/experiments/chronos2.yaml`](../configs/experiments/chronos2.yaml), whose evaluation split is January 1 through February 1 exclusive. However, [`load_demo_config()`](../src/demo/run.py) imports the experiment data settings only; it does **not** enforce that split on the demo. The runtime derives `replay_end` from the earlier consumption/weather coverage end. With the repository CSVs, that is November 30, 2025 at 22:45 Europe/Berlin. The demo contains no explicit two-week date boundary. The [notebook](../notebooks/energy_demo.py) defaults to 168 replay calls after its initial forecast.
+
+The saved evaluation defines `forecast_origin` as the **first predicted interval start** and `cutoff_timestamp` as the previous interval start. The demo defines `forecast_origin` as the **last observed interval start**, so it corresponds to the saved evaluation's `cutoff_timestamp`. Step 96 is 24 hours after that cutoff, but 23 hours 45 minutes after the saved evaluation's first-target origin. The demo also releases one hour before its first forecast; the offline January evaluation includes the midnight first-target origin. The table scores the offline January evaluation, not a claim that an identical Databricks replay was executed.
+
+Configuration evidence: [GBT configuration captured at execution](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/artifacts/experiment_config.json) and [split manifest](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/artifacts/split_manifest.json). No model fit is needed to compute the step-96 metrics from existing forecasts. A strict 672-observation GBT setup would require changing the lag/buffer design and evaluating a new model.
+
+## 6. Additional Procurement Cost (APC) Comparison
+
+Each selected interval represents 15 minutes; these totals cover the selected intervals, not all
+January consumption. Actual residual-load volume is **1,138,219.50 MWh** per model.
+
+The comparison uses **additional procurement cost (APC)**:
+the cost above a perfect forecast at the same day-ahead prices. Day-ahead prices
+are still required because APC measures the spread between reBAP and day-ahead
+prices. It is not the settlement cash flow alone.
+
+For actual energy $y_t$, forecast energy $\hat{y}_t$ (both in MWh), and prices in EUR/MWh:
+
+$$
+APC_t = (y_t - \hat{y}_t)(p_t^{reBAP} - p_t^{DA}).
+$$
+
+The two direction-specific reBAP columns are equal on these intervals. The code
+also supports differing prices using:
+
+```text
+APC = max(actual - forecast, 0) * (reBAP_unterdeckt - day_ahead_price)
+    - max(forecast - actual, 0) * (reBAP_ueberdeckt - day_ahead_price)
+APC reduction versus TransnetBW = TransnetBW APC - model APC
+```
+
+**Lower APC is better.** Positive APC means cost above the perfect-forecast
+reference; negative APC means cost below that reference. Negative prices and
+negative APC contributions are retained. 
+
+| Metric | Chronos-2 | GBT | TransnetBW forecast |
+|---|---:|---:|---:|
+| **Additional procurement cost (APC), EUR** | 202,079.26 | 1,171,275.23 | 1,376,039.44 |
+| APC reduction versus TransnetBW, EUR | 1,173,960.18 | 204,764.20 | 0.00 |
+| APC per actual MWh, EUR/MWh | 0.178 | 1.029 | 1.209 |
+
+**Chronos-2 has the lowest APC**, followed by GBT and then the published TransnetBW
+forecast. Chronos-2 reduces APC by **EUR 1,173,960.18** versus TransnetBW; GBT reduces
+it by **EUR 204,764.20**. Chronos-2's APC is **EUR 969,195.97** below GBT's.
+
+GBT's smaller unweighted forecast errors do not imply a lower APC: each signed
+error is multiplied by the reBAP-minus-day-ahead price spread for its delivery
+interval. APC is also separate from the hypothetical 2:1 weighted loss in section 5.
+
+![Additional procurement cost and cumulative APC reduction](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/plots/price_comparison_step96.png)
+
+### Inputs and verification
+
+- [Day-ahead prices](../Dataset/raw/csv/Day-ahead_prices_2025_Quarterhour.csv): the Germany/Luxembourg EUR/MWh column.
+- [January reBAP export](../Dataset/benchmarks/settlement/rebap_2025_01.csv) and [source provenance](../Dataset/benchmarks/settlement/rebap_2025_01.json): both supplied exports were byte-identical; one copy retains both direction columns.
+- [Interval APC and audit components](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/predictions/price_comparison_step96.csv), [APC summary CSV](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/metrics/price_comparison_step96.csv), [summary and input hashes](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/metrics/price_comparison_step96.json), and [daily APC totals over selected intervals](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/metrics/price_comparison_step96_daily.csv).
+- [Verification](../outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/artifacts/price_comparison_verification.json): direct spread arithmetic agrees with `TPC - PFC`; interval and daily sums reconcile to the model summaries. All 721 intervals have prices. Tests cover signed and asymmetric prices, perfect forecasts, zero spreads, units, negative/zero benchmark APC, and missing/duplicate interval rejection.
+
+Interval exports retain procurement, settlement and perfect-forecast components
+for checking the identity; the summary tables and plots compare APC only. Forecast
+values are unchanged, so no model refit was needed.
+
+This retains the historical-price scenario: identical prices for all models, no
+intraday adjustments, and no reconstruction of actual executed trades. The
+[official reBAP publication](https://www.netztransparenz.de/Regelenergie/Ausgleichsenergiepreis/reBAP)
+and [TransnetBW settlement information](https://www.transnetbw.de/de/strommarkt/bilanzierung-und-abrechnung/bilanzkreisabrechnung-und-bilanzkreistreue)
+remain the price-source references.
+
+Reproduce from the repository root:
+
+```powershell
+python -m src.evaluation.compare_costs --run outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia
+```

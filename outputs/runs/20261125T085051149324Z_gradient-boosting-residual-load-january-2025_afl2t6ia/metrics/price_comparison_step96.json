@@ -1,0 +1,68 @@
+{
+  "comparison_metric": "additional_procurement_cost_eur",
+  "scenario": "additional procurement cost relative to a perfect forecast; no intraday adjustment",
+  "scope": "same step-96 delivery intervals for all three models; not a full-month energy bill",
+  "intervals_per_model": 721,
+  "start_utc": "2025-01-01T22:45:00+00:00",
+  "last_interval_start_utc": "2025-01-31T22:45:00+00:00",
+  "sign_convention": "positive APC = cost above perfect forecast; negative APC = cost below perfect forecast; lower is better",
+  "formula": "max(actual-forecast,0)*(rebap_short-day_ahead) - max(forecast-actual,0)*(rebap_long-day_ahead)",
+  "equal_directional_price_formula": "(actual - forecast) * (reBAP - day_ahead)",
+  "identity": "APC = total procurement cost - perfect forecast cost",
+  "perfect_forecast_cost_eur": 144457409.45250002,
+  "interval_diagnostics": "procurement, settlement, total_cost and perfect_forecast_cost are audit components, not the comparison metric",
+  "volume_units": "MWh per interval; no additional 0.25 multiplier",
+  "price_units": "EUR/MWh",
+  "settlement_prices_equal": true,
+  "negative_settlement_intervals": 69,
+  "missing_price_rows": 0,
+  "metrics": {
+    "Chronos-2": {
+      "actual_mwh": 1138219.5,
+      "forecast_mwh": 1106655.35155,
+      "shortage_mwh": 101177.23394,
+      "surplus_mwh": 69613.08549,
+      "additional_procurement_cost_eur": 202079.2587987002,
+      "apc_reduction_vs_transnetbw_eur": 1173960.1762012998,
+      "apc_per_actual_mwh": 0.1775397968482355
+    },
+    "GBT": {
+      "actual_mwh": 1138219.5,
+      "forecast_mwh": 1136298.9687569474,
+      "shortage_mwh": 64116.81058188405,
+      "surplus_mwh": 62196.279338831366,
+      "additional_procurement_cost_eur": 1171275.231819635,
+      "apc_reduction_vs_transnetbw_eur": 204764.20318036503,
+      "apc_per_actual_mwh": 1.029041614398308
+    },
+    "TransnetBW": {
+      "actual_mwh": 1138219.5,
+      "forecast_mwh": 1230033.75,
+      "shortage_mwh": 7086.25,
+      "surplus_mwh": 98900.5,
+      "additional_procurement_cost_eur": 1376039.435,
+      "apc_reduction_vs_transnetbw_eur": 0.0,
+      "apc_per_actual_mwh": 1.2089403098435758
+    }
+  },
+  "assumptions": [
+    "price-taking scenario; historical prices fixed for all models",
+    "forecast quantity treated as signed net purchase quantity",
+    "day-ahead execution feasibility and benchmark issue times not reconstructed",
+    "no intraday trades, transaction fees or taxes"
+  ],
+  "inputs": {
+    "predictions": {
+      "path": "outputs/runs/20261125T085051149324Z_gradient-boosting-residual-load-january-2025_afl2t6ia/predictions/evaluation_overview_step96.csv",
+      "sha256_lf": "b3850b55d0b1f264986140e482db2c839db517632ae3c31f1b062313efc9a129"
+    },
+    "day_ahead": {
+      "path": "Dataset/raw/csv/Day-ahead_prices_2025_Quarterhour.csv",
+      "sha256_lf": "9f2eedb21837db8db2672e002eae8198a8ec7bc0d53c6015181795fdd2491ae6"
+    },
+    "settlement": {
+      "path": "Dataset/benchmarks/settlement/rebap_2025_01.csv",
+      "sha256_lf": "f38806b3c1011edb0bd89f29d132cc1abd9add69d070a63e27d12eadca420b15"
+    }
+  }
+}
